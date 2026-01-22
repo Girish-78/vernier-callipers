@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Virtual Physics Lab: Interactive Vernier Caliper</title>
+    <style>
+        :root {
+            --glass-bg: rgba(255, 255, 255, 0.15);
+            --glass-border: rgba(255, 255, 255, 0.3);
+            --text-color: #1a252f;
+            --accent-color: #3498db;
+            --highlight-color: #e74c3c;
+            --metal-gradient: linear-gradient(180deg, #e0e0e0 0%, #bdc3c7 50%, #e0e0e0 100%);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: var(--text-color);
+            user-select: none; /* Prevent text selection during drag */
+        }
+
+        /* --- BACKGROUND ANIMATION LAYER --- */
+        .scenery-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: -1;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F7FA 100%);
+            overflow: hidden;
+        }
+
+        .cloud {
+            position: absolute;
+            background: #fff;
+            border-radius: 50px;
+            opacity: 0.8;
+            animation: floatCloud linear infinite;
+        }
+        .cloud::after, .cloud::before {
+            content: ''; position: absolute; background: inherit; border-radius: 50%;
+        }
+        .c1 { width: 120px; height: 40px; top: 10%; left: -150px; animation-duration: 25s; }
+        .c1::after { width: 50px; height: 50px; top: -25px; left: 20px; }
+        .c1::before { width: 40px; height: 40px; top: -15px; left: 60px; }
+        
+        .c2 { width: 100px; height: 30px; top: 25%; left: -150px; animation-duration: 35s; animation-delay: 5s; transform: scale(0.7); }
+        .c2::after { width: 40px; height: 40px; top: -20px; left: 15px; }
+
+        @keyframes floatCloud { from { left: -150px; } to { left: 100%; } }
+
+        .bird {
+            position: absolute;
+            width: 20px; height: 10px;
+            border-top: 2px solid #333;
+            border-right: 2px solid #333;
+            transform: rotate(45deg);
+            top: 15%; left: -50px;
+            animation: flyBird 15s linear infinite;
+        }
+        @keyframes flyBird {
+            0% { left: -50px; top: 20%; transform: rotate(45deg) scale(0.5); }
+            25% { top: 15%; }
+            50% { top: 25%; }
+            100% { left: 110%; top: 10%; transform: rotate(45deg) scale(0.5); }
+        }
+
+        .river {
+            position: absolute;
+            bottom: 0; width: 100%; height: 150px;
+            background: linear-gradient(180deg, #4facfe 0%, #00f2fe 100%);
+            opacity: 0.6;
+        }
+        .wave {
+            position: absolute; bottom: 130px; width: 200%; height: 40px;
+            background: url('data:image/svg+xml;utf8,<svg viewBox="0 0 1200 120" xmlns="http://www.w3.org/2000/svg"><path d="M321.39,56.44c58-10.79,114.16-30.13,172-41.86,82.39-16.72,168.19-17.73,250.45-.39C823.78,31,906.67,72,985.66,92.83c70.05,18.48,146.53,26.09,214.34,3V0H0V27.35A600.21,600.21,0,0,0,321.39,56.44Z" fill="%23ffffff" fill-opacity="0.3"/></svg>');
+            background-size: 50% 100%;
+            animation: waveFlow 10s linear infinite;
+        }
+        @keyframes waveFlow { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+        /* --- UI CONTAINER (Glassmorphism) --- */
+        .lab-container {
+            position: relative;
+            width: 95%;
+            max-width: 1400px;
+            height: 90vh;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.2);
+            display: grid;
+            grid-template-rows: 60px 1fr 180px;
+            grid-template-columns: 250px 1fr;
+            overflow: hidden;
+        }
+
+        /* --- HEADER --- */
+        header {
+            grid-column: 1 / -1;
+            padding: 0 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--glass-border);
+            background: rgba(255,255,255,0.1);
+        }
+        h1 { font-size: 1.5rem; font-weight: 600; color: #2c3e50; }
+        .status-pill {
+            background: white; padding: 5px 15px; border-radius: 20px; font-size: 0.9rem;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+
+        /* --- SIDEBAR (Objects & Config) --- */
+        aside {
+            grid-row: 2 / 4;
+            background: rgba(255,255,255,0.2);
+            border-right: 1px solid var(--glass-border);
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .panel-section { margin-bottom: 15px; }
+        .panel-title { font-weight: 700; margin-bottom: 10px; font-size: 0.9rem; color: #444; text-transform: uppercase; letter-spacing: 1px; }
+        
+        /* Object Items */
+        .object-tray { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .lab-object {
+            height: 70px;
+            background: white;
+            border-radius: 8px;
+            cursor: grab;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            font-size: 0.8rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+            border: 2px solid transparent;
+        }
+        .lab-object:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .lab-object:active { cursor: grabbing; }
+        .lab-object.active { border-color: var(--accent-color); background: #eef7fc; }
+        .icon-shape { width: 30px; height: 30px; background: #95a5a6; margin-bottom: 5px; }
+        .icon-sphere { border-radius: 50%; background: radial-gradient(circle at 30% 30%, #ecf0f1, #95a5a6); }
+        .icon-cylinder { background: linear-gradient(90deg, #bdc3c7, #ecf0f1, #bdc3c7); }
+        .icon-hollow { border: 4px solid #7f8c8d; border-radius: 50%; background: transparent; }
+        .icon-beaker { clip-path: polygon(10% 0, 90% 0, 85% 100%, 15% 100%); background: rgba(173, 216, 230, 0.8); }
+
+        /* Sliders & Inputs */
+        input[type="range"] { width: 100%; margin: 5px 0; cursor: pointer; }
+        .input-group { margin-bottom: 10px; font-size: 0.9rem; }
+        select { width: 100%; padding: 5px; border-radius: 5px; border: 1px solid #ccc; background: white; }
+        
+        button.btn-reset {
+            width: 100%; padding: 10px; background: #e74c3c; color: white; border: none; border-radius: 5px;
+            cursor: pointer; font-weight: bold; transition: background 0.2s;
+        }
+        button.btn-reset:hover { background: #c0392b; }
+
+        /* --- MAIN SIMULATION AREA --- */
+        main {
+            grid-column: 2;
+            grid-row: 2;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas#simCanvas {
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.05); /* Very subtle tint */
+        }
+        
+        /* Drag Overlay (Visual cue) */
+        main.drag-over canvas {
+            box-shadow: 0 0 20px rgba(52, 152, 219, 0.5);
+            border: 2px dashed rgba(52, 152, 219, 0.5);
+        }
+
+        /* --- READOUT PANEL --- */
+        .readout-panel {
+            grid-column: 2;
+            grid-row: 3;
+            background: rgba(255,255,255,0.4);
+            border-top: 1px solid var(--glass-border);
+            padding: 15px 30px;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            align-items: center;
+        }
+
+        .data-card {
+            background: white;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+            min-height: 80px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .data-card label { font-size: 0.8rem; color: #7f8c8d; font-weight: 600; margin-bottom: 5px; display: block; }
+        .data-value { font-size: 1.4rem; font-weight: 700; color: #2c3e50; font-family: 'Courier New', monospace; }
+        .data-formula { font-size: 0.75rem; color: #95a5a6; margin-top: 2px; }
+
+        /* Toggle Checkboxes */
+        .visibility-toggles {
+            grid-column: 1 / -1;
+            display: flex;
+            gap: 15px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+        }
+        .toggle-item { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; cursor: pointer; background: white; padding: 4px 10px; border-radius: 15px; }
+
+        /* Hints */
+        .hint-box {
+            position: absolute;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            pointer-events: none;
+            display: none;
+            z-index: 100;
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- Background Elements -->
+    <div class="scenery-layer">
+        <div class="cloud c1"></div>
+        <div class="cloud c2"></div>
+        <div class="bird"></div>
+        <div class="river"><div class="wave"></div></div>
+    </div>
+
+    <!-- Main UI -->
+    <div class="lab-container">
+        <header>
+            <h1>Virtual Vernier Caliper Lab</h1>
+            <div class="status-pill" id="scale-info">LC: 0.1 mm</div>
+        </header>
+
+        <aside>
+            <div class="panel-section">
+                <div class="panel-title">Test Objects</div>
+                <div style="font-size:0.75rem; color:#666; margin-bottom:10px;">Drag object to the caliper to measure</div>
+                <div class="object-tray">
+                    <!-- Resized Objects for realism & fit: 8.5mm - 16mm range -->
+                    <div class="lab-object" draggable="true" ondragstart="sim.handleDragStart(event, 'sphere', 10.4)" id="obj-sphere">
+                        <div class="icon-shape icon-sphere"></div> <div style="margin-top:5px">Sphere</div>
+                    </div>
+                    <div class="lab-object" draggable="true" ondragstart="sim.handleDragStart(event, 'cylinder', 8.2)" id="obj-cylinder">
+                        <div class="icon-shape icon-cylinder"></div> <div style="margin-top:5px">Cylinder</div>
+                    </div>
+                    <div class="lab-object" draggable="true" ondragstart="sim.handleDragStart(event, 'hollow', 12.8)" id="obj-hollow">
+                        <div class="icon-shape icon-hollow"></div> <div style="margin-top:5px">Ring</div>
+                    </div>
+                    <div class="lab-object" draggable="true" ondragstart="sim.handleDragStart(event, 'beaker', 16.5)" id="obj-beaker">
+                        <div class="icon-shape icon-beaker"></div> <div style="margin-top:5px">Beaker</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <div class="panel-title">Physics Configuration</div>
+                <div class="input-group">
+                    <label>Vernier Divisions (VSD):</label>
+                    <select id="vsd-count" onchange="sim.updateConfig()">
+                        <option value="10" selected>10 Divisions (LC 0.1mm)</option>
+                        <option value="20">20 Divisions (LC 0.05mm)</option>
+                        <option value="50">50 Divisions (LC 0.02mm)</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label>Zero Error (mm): <span id="ze-val">0.0</span></label>
+                    <input type="range" id="zero-error" min="-2" max="2" step="0.1" value="0" oninput="sim.updateConfig()">
+                </div>
+            </div>
+
+            <button class="btn-reset" onclick="sim.reset()">Reset Caliper</button>
+        </aside>
+
+        <main ondragover="sim.handleDragOver(event)" ondrop="sim.handleDrop(event)">
+            <canvas id="simCanvas"></canvas>
+            <div id="hover-hint" class="hint-box"></div>
+        </main>
+
+        <div class="readout-panel">
+            <div class="visibility-toggles">
+                <label class="toggle-item"><input type="checkbox" checked onchange="sim.toggleData('msr')" > Show MSR</label>
+                <label class="toggle-item"><input type="checkbox" checked onchange="sim.toggleData('vsr')" > Show VSR</label>
+                <label class="toggle-item"><input type="checkbox" checked onchange="sim.toggleData('final')" > Show Final</label>
+                <label class="toggle-item"><input type="checkbox" checked onchange="sim.toggleData('hint')" > Show Alignment Hint</label>
+            </div>
+
+            <div class="data-card" id="card-msr">
+                <label>Main Scale (MSR)</label>
+                <div class="data-value" id="disp-msr">0 mm</div>
+            </div>
+            <div class="data-card" id="card-vsr">
+                <label>Vernier (VSR)</label>
+                <div class="data-value" id="disp-vsr">0.0 mm</div>
+                <div class="data-formula">Coincidence × LC</div>
+            </div>
+            <div class="data-card">
+                <label>Zero Correction</label>
+                <div class="data-value" id="disp-zc">0.0 mm</div>
+            </div>
+            <div class="data-card" id="card-final">
+                <label>Final Reading</label>
+                <div class="data-value" style="color: var(--accent-color);" id="disp-final">0.00 mm</div>
+                <div class="data-formula">MSR + VSR - Z.Error</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SIMULATION LOGIC -->
+    <script>
+        class VernierSimulator {
+            constructor() {
+                this.canvas = document.getElementById('simCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                
+                // Physics State
+                this.jawX = 0; // The actual physical opening in mm
+                this.maxJaw = 150; // mm
+                this.zeroError = 0; // mm
+                this.msd = 1; // 1 Main Scale Division = 1mm
+                this.vsdCount = 10; // Number of Vernier Divisions
+                this.pixelsPerMm = 12; // High zoom for visibility
+                
+                // Object State
+                this.activeObject = null; // { type, width }
+                this.isDragging = false;
+                this.dragStartX = 0;
+                this.initialJawX = 0;
+
+                // UI State
+                this.showMSR = true;
+                this.showVSR = true;
+                this.showFinal = true;
+                this.showHint = true;
+                this.lastCoincidence = -1;
+
+                this.resize();
+                this.addEventListeners();
+                this.animate();
+            }
+
+            resize() {
+                const rect = this.canvas.parentElement.getBoundingClientRect();
+                this.canvas.width = rect.width;
+                this.canvas.height = rect.height;
+                this.centerY = this.canvas.height / 2;
+                this.originX = 80; // Padding from left
+            }
+
+            get leastCount() {
+                return this.msd / this.vsdCount;
+            }
+
+            mmToPx(mm) { return mm * this.pixelsPerMm; }
+            
+            // --- Drag & Drop Handlers (HTML5 API) ---
+            handleDragStart(e, type, width) {
+                // Store data to transfer
+                e.dataTransfer.setData("application/json", JSON.stringify({type, width}));
+                e.dataTransfer.effectAllowed = "copy";
+            }
+
+            handleDragOver(e) {
+                e.preventDefault(); // Necessary to allow dropping
+                e.dataTransfer.dropEffect = "copy";
+                document.querySelector('main').classList.add('drag-over');
+            }
+
+            handleDrop(e) {
+                e.preventDefault();
+                document.querySelector('main').classList.remove('drag-over');
+                
+                try {
+                    const data = JSON.parse(e.dataTransfer.getData("application/json"));
+                    this.setObject(data.type, data.width);
+                } catch(err) {
+                    console.error("Drop error", err);
+                }
+            }
+
+            // --- Canvas Interaction Handlers ---
+            addEventListeners() {
+                window.addEventListener('resize', () => { this.resize(); this.draw(); });
+                
+                const startDrag = (e) => {
+                    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                    const rect = this.canvas.getBoundingClientRect();
+                    const x = clientX - rect.left - this.originX;
+                    const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+
+                    // Vernier Scale Hitbox (Moveable part)
+                    const vX = this.mmToPx(this.jawX + this.zeroError);
+                    
+                    // Allow grabbing anywhere on the slider body or thumb screw
+                    if (x > vX - 50 && x < vX + 300 && y > this.centerY - 100 && y < this.centerY + 200) {
+                        this.isDragging = true;
+                        this.dragStartX = clientX;
+                        this.initialJawX = this.jawX;
+                        this.canvas.style.cursor = 'grabbing';
+                    }
+                };
+
+                const doDrag = (e) => {
+                    if (!this.isDragging) return;
+                    e.preventDefault();
+                    
+                    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                    const dxPx = clientX - this.dragStartX;
+                    const dxMm = dxPx / this.pixelsPerMm;
+                    
+                    let newJawX = this.initialJawX + dxMm;
+                    
+                    if (newJawX < 0) newJawX = 0;
+                    if (newJawX > this.maxJaw) newJawX = this.maxJaw;
+                    
+                    // Collision Logic
+                    if (this.activeObject) {
+                        const objWidth = this.activeObject.width;
+                        // Magnetic snap
+                        if (Math.abs(newJawX - objWidth) < 1.0) {
+                            newJawX = objWidth;
+                        }
+                        if (newJawX < objWidth) newJawX = objWidth;
+                    }
+
+                    this.jawX = newJawX;
+                    this.updateReadout();
+                };
+
+                const stopDrag = () => {
+                    this.isDragging = false;
+                    this.canvas.style.cursor = 'grab';
+                };
+
+                this.canvas.addEventListener('mousedown', startDrag);
+                this.canvas.addEventListener('mousemove', doDrag);
+                window.addEventListener('mouseup', stopDrag);
+
+                this.canvas.addEventListener('touchstart', startDrag, {passive: false});
+                this.canvas.addEventListener('touchmove', doDrag, {passive: false});
+                window.addEventListener('touchend', stopDrag);
+            }
+
+            setObject(type, widthMm) {
+                // Clear active visual state from UI
+                document.querySelectorAll('.lab-object').forEach(el => el.classList.remove('active'));
+                
+                // If same object, toggle off? No, standard behavior is replace.
+                this.activeObject = { type, width: widthMm };
+                
+                const btn = document.getElementById(`obj-${type}`);
+                if(btn) btn.classList.add('active');
+
+                // Auto-open jaws if they are too tight for the new object
+                if (this.jawX < widthMm) {
+                    // Animate opening? For now just set
+                    this.jawX = widthMm + 5; 
+                }
+                
+                this.updateReadout();
+                this.draw();
+            }
+
+            updateConfig() {
+                this.vsdCount = parseInt(document.getElementById('vsd-count').value);
+                this.zeroError = parseFloat(document.getElementById('zero-error').value);
+                
+                document.getElementById('ze-val').textContent = this.zeroError > 0 ? `+${this.zeroError}` : this.zeroError;
+                document.getElementById('scale-info').textContent = `LC: ${this.leastCount.toFixed(3).replace(/0+$/, '')} mm`;
+                
+                this.updateReadout();
+                this.draw();
+            }
+
+            toggleData(type) {
+                if(type === 'msr') this.showMSR = !this.showMSR;
+                if(type === 'vsr') this.showVSR = !this.showVSR;
+                if(type === 'final') this.showFinal = !this.showFinal;
+                if(type === 'hint') this.showHint = !this.showHint;
+                this.updateReadout();
+                this.draw();
+            }
+
+            reset() {
+                this.jawX = 0;
+                this.zeroError = 0;
+                this.activeObject = null;
+                document.getElementById('zero-error').value = 0;
+                document.getElementById('ze-val').textContent = '0.0';
+                document.querySelectorAll('.lab-object').forEach(el => el.classList.remove('active'));
+                this.updateReadout();
+                this.draw();
+            }
+
+            calculateReading() {
+                let rawReading = this.jawX + this.zeroError;
+                
+                let msr = Math.floor(rawReading);
+                if (msr < 0) msr = 0; 
+
+                let remainder = rawReading - msr;
+                let coincidence = Math.round(remainder / this.leastCount);
+                
+                if (coincidence >= this.vsdCount) {
+                    coincidence = 0;
+                    msr++;
+                }
+
+                if (this.activeObject && Math.abs(this.jawX - this.activeObject.width) < 0.01) {
+                    const ideal = this.activeObject.width + this.zeroError;
+                    msr = Math.floor(ideal);
+                    const idealRem = ideal - msr;
+                    coincidence = Math.round(idealRem / this.leastCount);
+                }
+
+                return { msr, coincidence, rawReading };
+            }
+
+            updateReadout() {
+                const data = this.calculateReading();
+                const lc = this.leastCount;
+                const vsrVal = data.coincidence * lc;
+                const final = data.msr + vsrVal - this.zeroError;
+
+                document.getElementById('disp-msr').textContent = this.showMSR ? `${data.msr} mm` : '---';
+                document.getElementById('disp-vsr').textContent = this.showVSR ? `${data.coincidence} (×${lc}) = ${vsrVal.toFixed(2)}` : '---';
+                document.getElementById('disp-zc').textContent = `${this.zeroError > 0 ? '-' : '+'}${Math.abs(this.zeroError)} mm`;
+                
+                const precision = this.vsdCount === 50 ? 2 : (this.vsdCount === 20 ? 2 : 1);
+                document.getElementById('disp-final').textContent = this.showFinal ? `${final.toFixed(precision)} mm` : '---';
+
+                this.lastCoincidence = data.coincidence;
+            }
+
+            // --- DRAWING ENGINE ---
+            draw() {
+                const ctx = this.ctx;
+                const w = this.canvas.width;
+                const h = this.canvas.height;
+                
+                ctx.clearRect(0, 0, w, h);
+                
+                const startX = this.originX;
+                const mainScaleY = this.centerY;
+                const jawDepth = 150; // Increased depth for better object fit
+                const upperJawDepth = 45; 
+
+                // 1. Draw Object (if any)
+                if (this.activeObject) {
+                    const objW = this.mmToPx(this.activeObject.width);
+                    const objX = startX; // Starts at fixed jaw face
+                    const objY = mainScaleY + 40; // Shifted down
+                    
+                    ctx.save();
+                    ctx.shadowColor = "rgba(0,0,0,0.3)";
+                    ctx.shadowBlur = 15;
+                    ctx.shadowOffsetY = 8;
+
+                    const objHeight = 50; 
+
+                    if (this.activeObject.type === 'sphere') {
+                        let grad = ctx.createRadialGradient(objX + objW/2 - 5, objY + objHeight/2, 2, objX + objW/2, objY + objHeight/2, objW/2);
+                        grad.addColorStop(0, "#fff");
+                        grad.addColorStop(1, "#7f8c8d");
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.arc(objX + objW/2, objY + objHeight/2, objW/2, 0, Math.PI*2);
+                        ctx.fill();
+                    } else if (this.activeObject.type === 'cylinder' || this.activeObject.type === 'beaker') {
+                        let grad = ctx.createLinearGradient(objX, 0, objX + objW, 0);
+                        grad.addColorStop(0, "#bdc3c7");
+                        grad.addColorStop(0.5, "#ecf0f1");
+                        grad.addColorStop(1, "#95a5a6");
+                        if(this.activeObject.type === 'beaker') {
+                             ctx.fillStyle = "rgba(173, 216, 230, 0.6)";
+                             ctx.strokeStyle = "#aaa";
+                             ctx.lineWidth = 1;
+                        } else {
+                            ctx.fillStyle = grad;
+                        }
+                        ctx.fillRect(objX, objY, objW, objHeight);
+                        if(this.activeObject.type === 'beaker') ctx.strokeRect(objX, objY, objW, objHeight);
+                    } else if (this.activeObject.type === 'hollow') {
+                        ctx.strokeStyle = "#7f8c8d";
+                        ctx.lineWidth = 5;
+                        ctx.beginPath();
+                        ctx.arc(objX + objW/2, objY + objHeight/2, objW/2 - 2, 0, Math.PI*2);
+                        ctx.stroke();
+                    }
+                    
+                    // Collision Flash
+                    if (Math.abs(this.jawX - this.activeObject.width) < 0.1) {
+                        ctx.strokeStyle = "rgba(46, 204, 113, 0.8)";
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.arc(objX + objW, objY + objHeight/2, 4, 0, Math.PI*2);
+                        ctx.stroke();
+                    }
+
+                    ctx.restore();
+                }
+
+
+                // 2. Draw Main Scale Body (Fixed)
+                const mainScaleLen = this.mmToPx(170); 
+                
+                // Metal Gradient
+                let grad = ctx.createLinearGradient(0, mainScaleY - 40, 0, mainScaleY + 40);
+                grad.addColorStop(0, "#e0e0e0");
+                grad.addColorStop(1, "#b0b0b0");
+                ctx.fillStyle = grad;
+                
+                // --- FIXED JAW PATH ---
+                ctx.beginPath();
+                // Start at origin on beam top
+                ctx.moveTo(startX, mainScaleY - 40); 
+                
+                // --- LOWER JAW (Fixed) ---
+                // Vertical measuring face down (Face is at X=startX, facing Right)
+                ctx.lineTo(startX, mainScaleY + jawDepth); 
+                
+                // Curve tip to the LEFT (Inverted Laterally)
+                ctx.bezierCurveTo(startX - 15, mainScaleY + jawDepth, startX - 30, mainScaleY + jawDepth - 10, startX - 30, mainScaleY + jawDepth - 30);
+                
+                // Outer curve back to beam (Moving Up and Left)
+                ctx.bezierCurveTo(startX - 30, mainScaleY + 60, startX - 40, mainScaleY + 40, startX - 45, mainScaleY + 40);
+                
+                // --- CONNECT TO HEAD/BEAM ---
+                // Connect back to the beam structure start
+                ctx.lineTo(startX - 45, mainScaleY - 40);
+                ctx.lineTo(startX, mainScaleY - 40);
+                
+                // Fill this "Head" block before drawing the rest of the beam
+                ctx.fill();
+                ctx.stroke();
+                
+                // Now Draw the Beam Itself
+                ctx.beginPath();
+                ctx.moveTo(startX, mainScaleY - 40);
+                
+                // --- UPPER JAW (Fixed) ---
+                // Inner face (Gap side - Right side of jaw) -> Curved
+                ctx.bezierCurveTo(startX + 25, mainScaleY - 40 - 20, startX + 10, mainScaleY - 40 - upperJawDepth + 10, startX + 5, mainScaleY - 40 - upperJawDepth);
+                // Top Tip
+                ctx.lineTo(startX, mainScaleY - 40 - upperJawDepth);
+                // Outer face (Left side) -> Plane (Vertical)
+                ctx.lineTo(startX, mainScaleY - 40);
+                
+                // Beam Top Edge
+                ctx.lineTo(startX + mainScaleLen + 50, mainScaleY - 40);
+                // Beam Bottom Edge
+                ctx.lineTo(startX + mainScaleLen + 50, mainScaleY + 40);
+                ctx.lineTo(startX, mainScaleY + 40); // Connect back to start
+                
+                ctx.fill();
+                ctx.stroke();
+
+
+                // 3. Draw Vernier Scale (Movable)
+                const vernierZeroX = startX + this.mmToPx(this.jawX + this.zeroError);
+                const physJawX = startX + this.mmToPx(this.jawX); 
+
+                // Movable Jaw Body
+                const vWidth = this.mmToPx(this.vsdCount * (this.msd * 0.95)) + 60; 
+                
+                let vGrad = ctx.createLinearGradient(0, mainScaleY - 40, 0, mainScaleY + 40);
+                vGrad.addColorStop(0, "#f0f0f0");
+                vGrad.addColorStop(1, "#c0c0c0");
+                ctx.fillStyle = vGrad;
+                
+                // --- MOVABLE JAW PATH ---
+                ctx.beginPath();
+                
+                // Start at measuring face (physJawX) at top of beam
+                ctx.moveTo(physJawX, mainScaleY - 40);
+                
+                // --- UPPER JAW (Movable) ---
+                // Gap side (Left face) -> Curved
+                ctx.bezierCurveTo(physJawX + 5, mainScaleY - 40 - 20, physJawX + 20, mainScaleY - 40 - upperJawDepth + 10, physJawX + 25, mainScaleY - 40 - upperJawDepth);
+                
+                // Tip
+                ctx.lineTo(physJawX + 30, mainScaleY - 40 - upperJawDepth);
+                
+                // Outer Face (Right side) -> Plane (Vertical) back down to slider top
+                ctx.lineTo(physJawX + 30, mainScaleY - 40);
+                
+                
+                // 2. Slider Top
+                ctx.lineTo(physJawX + vWidth, mainScaleY - 40);
+                ctx.lineTo(physJawX + vWidth, mainScaleY - 15);
+                ctx.lineTo(physJawX, mainScaleY - 15);
+                ctx.lineTo(physJawX, mainScaleY - 40);
+                ctx.fill(); ctx.stroke();
+                
+                // 3. Slider Bottom
+                ctx.beginPath();
+                ctx.moveTo(physJawX, mainScaleY + 15);
+                ctx.lineTo(physJawX + vWidth, mainScaleY + 15);
+                ctx.lineTo(physJawX + vWidth, mainScaleY + 40);
+                
+                // --- LOWER JAW (Movable) ---
+                // Connects to slider bottom
+                ctx.lineTo(physJawX + 45, mainScaleY + 40); 
+                // Outer curve
+                ctx.bezierCurveTo(physJawX + 40, mainScaleY + 60, physJawX + 40, mainScaleY + 80, physJawX + 25, mainScaleY + jawDepth - 10);
+                // Tip curve
+                ctx.bezierCurveTo(physJawX + 15, mainScaleY + jawDepth, physJawX, mainScaleY + jawDepth, physJawX, mainScaleY + jawDepth - 20);
+                // Vertical Measuring Face (Inner Face) -> Plane
+                ctx.lineTo(physJawX, mainScaleY + 15); 
+                
+                ctx.fill(); ctx.stroke();
+
+                // --- TRANSPARENT WINDOW ---
+                ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+                ctx.fillRect(physJawX, mainScaleY - 15, vWidth, 30);
+                ctx.strokeStyle = "#999";
+                ctx.strokeRect(physJawX, mainScaleY - 15, vWidth, 30);
+
+
+                // 4. DRAW GRADUATIONS
+                
+                // Main Scale
+                ctx.fillStyle = "#000";
+                ctx.font = "bold 11px 'Segoe UI'";
+                ctx.textAlign = "center";
+                ctx.strokeStyle = "#000";
+                
+                for (let i = 0; i <= 170; i++) {
+                    const x = startX + this.mmToPx(i); 
+                    const yBase = mainScaleY; 
+                    let lineLen = 12; 
+                    
+                    if (i % 10 === 0) {
+                        lineLen = 22; 
+                        ctx.fillText(i/10, x, yBase - 28);
+                    } else if (i % 5 === 0) {
+                        lineLen = 16; 
+                    }
+
+                    ctx.lineWidth = (i % 5 === 0) ? 1.5 : 1;
+                    ctx.beginPath();
+                    ctx.moveTo(x, yBase - 25); 
+                    ctx.lineTo(x, yBase);
+                    ctx.stroke();
+                }
+
+                // Vernier Scale
+                const vsdSpacingMm = (this.vsdCount - 1) / this.vsdCount; 
+                ctx.fillStyle = "#000";
+                
+                for (let i = 0; i <= this.vsdCount; i++) {
+                    const vx = vernierZeroX + this.mmToPx(i * vsdSpacingMm);
+                    const yBase = mainScaleY;
+                    let lineLen = 10;
+                    
+                    if (i % 5 === 0) {
+                        lineLen = 15;
+                        ctx.fillText(i, vx, yBase + 22);
+                    }
+
+                    ctx.strokeStyle = "#000";
+                    ctx.lineWidth = 1.5;
+
+                    if (this.showHint && i === this.lastCoincidence) {
+                        ctx.strokeStyle = "#e74c3c"; 
+                        ctx.lineWidth = 3;
+                        ctx.beginPath();
+                        ctx.moveTo(vx, yBase - 15); 
+                        ctx.lineTo(vx, yBase + 15); 
+                        ctx.stroke();
+                    } else {
+                        ctx.beginPath();
+                        ctx.moveTo(vx, yBase + 15);
+                        ctx.lineTo(vx, yBase); 
+                        ctx.stroke();
+                    }
+                }
+
+                // Thumb Screw
+                ctx.fillStyle = "#95a5a6";
+                ctx.fillRect(physJawX + vWidth/2, mainScaleY + 45, 30, 8);
+                ctx.strokeRect(physJawX + vWidth/2, mainScaleY + 45, 30, 8);
+                for(let k=0; k<30; k+=3) {
+                    ctx.beginPath();
+                    ctx.moveTo(physJawX + vWidth/2 + k, mainScaleY + 45);
+                    ctx.lineTo(physJawX + vWidth/2 + k, mainScaleY + 53);
+                    ctx.stroke();
+                }
+
+                // Reset stroke
+                ctx.lineWidth = 1;
+                ctx.strokeStyle = "#000";
+
+                // Depth Probe
+                const tailX = startX + mainScaleLen + 50;
+                ctx.fillStyle = "#b0b0b0";
+                ctx.fillRect(tailX, mainScaleY - 3, this.mmToPx(this.jawX), 6);
+                ctx.strokeRect(tailX, mainScaleY - 3, this.mmToPx(this.jawX), 6);
+                ctx.fillRect(tailX + this.mmToPx(this.jawX), mainScaleY - 3, 5, 6);
+
+            }
+            
+            animate() {
+                requestAnimationFrame(() => this.animate());
+                if (this.isDragging) this.draw(); 
+            }
+        }
+
+        const sim = new VernierSimulator();
+
+    </script>
+</body>
+</html>
